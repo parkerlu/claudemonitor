@@ -65,6 +65,33 @@ struct AppSettings: Codable, Sendable, Equatable {
     /// prompt verbatim.
     var glossary: [GlossaryEntry] = []
 
+    /// Mac only: on summoning the composer, prefill it with whatever text is
+    /// selected in the app you were just in. Ignored by the iOS extension, which
+    /// has no way to see outside itself.
+    var readsSelection: Bool = false
+
+    init() {}
+
+    /// Decodes field by field, falling back to the default for anything missing.
+    ///
+    /// The synthesized decoder throws on an absent key, and `SettingsStore.load`
+    /// answers a throw by handing back a blank `AppSettings` — so adding any
+    /// property here would silently wipe a stored API key on next launch. This
+    /// keeps old blobs readable.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let fallback = AppSettings()
+        provider = try container.decodeIfPresent(ProviderKind.self, forKey: .provider) ?? fallback.provider
+        baseURL = try container.decodeIfPresent(String.self, forKey: .baseURL) ?? fallback.baseURL
+        model = try container.decodeIfPresent(String.self, forKey: .model) ?? fallback.model
+        apiKey = try container.decodeIfPresent(String.self, forKey: .apiKey) ?? fallback.apiKey
+        defaultTone = try container.decodeIfPresent(Tone.self, forKey: .defaultTone) ?? fallback.defaultTone
+        showBackTranslation = try container.decodeIfPresent(Bool.self, forKey: .showBackTranslation) ?? fallback.showBackTranslation
+        debounceMilliseconds = try container.decodeIfPresent(Int.self, forKey: .debounceMilliseconds) ?? fallback.debounceMilliseconds
+        glossary = try container.decodeIfPresent([GlossaryEntry].self, forKey: .glossary) ?? fallback.glossary
+        readsSelection = try container.decodeIfPresent(Bool.self, forKey: .readsSelection) ?? fallback.readsSelection
+    }
+
     var isConfigured: Bool {
         !apiKey.isEmpty && !baseURL.isEmpty && !model.isEmpty
     }

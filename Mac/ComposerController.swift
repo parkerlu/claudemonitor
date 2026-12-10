@@ -59,12 +59,29 @@ final class ComposerController: NSObject, NSWindowDelegate {
         previousApp = NSWorkspace.shared.frontmostApplication
         viewModel.reloadSettings()
 
+        // 必须在激活自己之前读 —— 一旦我们成为前台，焦点元素就变成自家面板了。
+        if viewModel.settings.readsSelection,
+           let selection = SelectionReader.selectedText() {
+            viewModel.chinese = selection
+        }
+
         let panel = panel ?? makePanel()
         self.panel = panel
 
         positionNearMouse(panel)
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
+        ui.focusTick += 1
+
+        // 激活偶尔会输给正在前台的 App，尤其是刚切过来的那一下。面板没成为 key，
+        // 焦点就无从谈起，所以确认一次，没成就再要一次。
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            guard let self, let panel = self.panel, panel.isVisible,
+                  !panel.isKeyWindow else { return }
+            NSApp.activate(ignoringOtherApps: true)
+            panel.makeKeyAndOrderFront(nil)
+            self.ui.focusTick += 1
+        }
     }
 
     func hide() {

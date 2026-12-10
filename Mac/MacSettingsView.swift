@@ -64,6 +64,13 @@ struct MacSettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
+            Section("读取选中内容") {
+                Toggle("唤出时带入当前选中的文字", isOn: $settings.readsSelection)
+                Text("在 Excel、表格或任何文本里选中一段中文，按 ⌥Space 就直接带进输入框，省掉复制粘贴。优先走辅助功能接口；读不到的应用（比如 Excel 的单元格）会退回模拟一次 ⌘C，之后把剪贴板原样还回去。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             Section("快捷键") {
                 LabeledContent("唤出浮窗", value: "⌥Space")
                 Text("浮窗里：⌘1–4 切语气，⌘↩ 插入，Esc 收起。")

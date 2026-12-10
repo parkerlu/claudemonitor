@@ -14,3 +14,7 @@ DerivedData/
 xcuserdata/
 *.xcuserstate
 dist/
+
+# Certificates / private keys
+*.p12
+*.cer

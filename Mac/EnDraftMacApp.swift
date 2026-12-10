@@ -72,6 +72,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         _ = AXIsProcessTrustedWithOptions(options as CFDictionary)
     }
 
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag {
+            composer.show()
+        }
+        return true
+    }
+
     private func warnHotKeyTaken() {
         let alert = NSAlert()
         alert.messageText = "⌥Space 已被别的 App 占用"

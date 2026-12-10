@@ -10,11 +10,15 @@ struct OpenAICompatibleProvider: TranslationProvider {
     let baseURL: String
     let model: String
     let apiKey: String
+    let temperature: Double
 
-    init(settings: AppSettings) {
+    /// `temperature` defaults low for translation. `#` instruction mode passes
+    /// a higher value, because writing something new needs room to be creative.
+    init(settings: AppSettings, temperature: Double = 0.2) {
         self.baseURL = settings.baseURL
         self.model = settings.model
         self.apiKey = settings.apiKey
+        self.temperature = temperature
     }
 
     func stream(_ messages: [ChatMessage]) -> AsyncThrowingStream<String, Error> {
@@ -73,9 +77,9 @@ struct OpenAICompatibleProvider: TranslationProvider {
         let body: [String: Any] = [
             "model": model,
             "stream": true,
-            // Low but not zero: translation should be stable across keystrokes,
-            // otherwise the streamed text visibly churns while you type.
-            "temperature": 0.2,
+            // Low but not zero for translation: it should be stable across
+            // keystrokes, otherwise the streamed text visibly churns while you type.
+            "temperature": temperature,
             "messages": messages.map { ["role": $0.role, "content": $0.content] }
         ]
         request.httpBody = try JSONSerialization.data(withJSONObject: body)

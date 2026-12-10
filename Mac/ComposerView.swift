@@ -14,7 +14,6 @@ struct ComposerView: View {
     var onDismiss: () -> Void
 
     @FocusState private var chineseFocused: Bool
-    @State private var englishHeight: CGFloat = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -22,8 +21,8 @@ struct ComposerView: View {
 
             if ui.isSideBySide {
                 HStack(alignment: .top, spacing: 12) {
-                    chineseField.frame(maxWidth: .infinity, alignment: .top)
-                    englishCard.frame(maxWidth: .infinity, alignment: .top)
+                    chineseField.frame(maxWidth: .infinity)
+                    englishCard.frame(maxWidth: .infinity)
                 }
             } else {
                 englishCard
@@ -40,7 +39,8 @@ struct ComposerView: View {
         .frame(minWidth: 440, maxWidth: .infinity,
                minHeight: 300, maxHeight: .infinity, alignment: .top)
         .background(Color(nsColor: .windowBackgroundColor))
-        .onAppear { chineseFocused = true }
+        .onAppear { takeFocus() }
+        .onChange(of: ui.focusTick) { _, _ in takeFocus() }
         .onExitCommand { onDismiss() }
     }
 
@@ -80,9 +80,9 @@ struct ComposerView: View {
     private var englishCard: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                Text("英文")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                Text(viewModel.isInstructionMode ? "英文 · 按指令生成" : "英文")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(viewModel.isInstructionMode ? Color.accentColor : .secondary)
                 if viewModel.isTranslating {
                     ProgressView().controlSize(.small)
                 }
@@ -110,15 +110,13 @@ struct ComposerView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
-                .background(GeometryReader { geo in
-                    Color.clear.preference(key: ContentHeightKey.self, value: geo.size.height)
-                })
             }
-            .frame(height: min(max(englishHeight, 30), ui.isSideBySide ? 190 : 260))
-            .onPreferenceChange(ContentHeightKey.self) { englishHeight = $0 }
+            // 吃掉窗口多出来的高度。原来这里是「量内容多高、封顶 260」，
+            // 那是窗口还不能缩放时的权宜之计 —— 现在能拉了，封顶只会在底部留死白。
+            .frame(maxHeight: .infinity)
         }
         .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(
             RoundedRectangle(cornerRadius: 10)
                 .fill(Color.accentColor.opacity(viewModel.canInsert ? 0.12 : 0.05))
@@ -158,7 +156,8 @@ struct ComposerView: View {
     private var chineseField: some View {
         ZStack(alignment: .topLeading) {
             if viewModel.chinese.isEmpty {
-                Text("用中文说")
+                Text("用中文说 · # 开头让 AI 按要求写")
+                    .font(.title3)
                     .foregroundStyle(.tertiary)
                     .padding(.horizontal, 5)
                     .padding(.vertical, 8)
@@ -167,10 +166,10 @@ struct ComposerView: View {
             TextEditor(text: $viewModel.chinese)
                 .focused($chineseFocused)
                 .font(.title3)
-                .frame(minHeight: ui.isSideBySide ? 190 : 72,
-                       maxHeight: ui.isSideBySide ? 190 : 200)
+                .frame(minHeight: 60, maxHeight: .infinity)
                 .scrollContentBackground(.hidden)
         }
+        .frame(maxHeight: .infinity)
         .padding(6)
         .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.10)))
     }
@@ -184,14 +183,14 @@ struct ComposerView: View {
                     viewModel.context.isEmpty ? "粘贴对方的话" : "清除上下文",
                     systemImage: viewModel.context.isEmpty ? "doc.on.clipboard" : "xmark.circle"
                 )
-                .font(.caption)
+                .font(.footnote)
             }
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
 
             if !viewModel.context.isEmpty {
                 Text(viewModel.context)
-                    .font(.caption)
+                    .font(.footnote)
                     .foregroundStyle(.tertiary)
                     .lineLimit(1)
             }
@@ -199,7 +198,7 @@ struct ComposerView: View {
             Spacer()
 
             Text("Esc 收起")
-                .font(.caption2)
+                .font(.caption)
                 .foregroundStyle(.tertiary)
 
             // Carries ⌘↩ as well, so the shortcut and the button can never drift
@@ -217,11 +216,11 @@ struct ComposerView: View {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
             Text(message)
-                .font(.caption)
+                .font(.footnote)
                 .foregroundStyle(.secondary)
             Spacer(minLength: 0)
             Button("重试") { viewModel.retry() }
-                .font(.caption)
+                .font(.footnote)
                 .buttonStyle(.plain)
         }
     }
@@ -230,13 +229,11 @@ struct ComposerView: View {
         guard viewModel.canInsert else { return }
         onInsert(viewModel.english)
     }
-}
 
-/// ScrollView 会把给它的高度吃满，所以得先量出内容多高，才能让卡片
-/// 短句时贴合、长句时才开始滚。
-private struct ContentHeightKey: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
+    /// 先置 false 再置 true。如果只置 true，而状态本来就是 true、实际却没拿到
+    /// first responder，SwiftUI 会当成没变化而什么都不做 —— 那正是这个 bug 的样子。
+    private func takeFocus() {
+        chineseFocused = false
+        DispatchQueue.main.async { chineseFocused = true }
     }
 }

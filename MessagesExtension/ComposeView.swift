@@ -125,7 +125,7 @@ struct ComposeView: View {
     private var chineseField: some View {
         ZStack(alignment: .topLeading) {
             if viewModel.chinese.isEmpty {
-                Text("用中文说，或按键盘上的麦克风直接讲")
+                Text("用中文说，或按键盘上的麦克风直接讲 · # 开头让 AI 按要求写")
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 5)
                     .padding(.vertical, 8)
@@ -146,9 +146,9 @@ struct ComposeView: View {
     private var englishCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("英文")
+                Text(viewModel.isInstructionMode ? "英文 · 按指令生成" : "英文")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(viewModel.isInstructionMode ? Color.accentColor : .secondary)
                 if viewModel.isTranslating {
                     ProgressView().controlSize(.mini)
                 }

@@ -23,8 +23,16 @@ trap 'rm -rf "$BUILD_DIR"' EXIT
 say() { printf '\n\033[1m==> %s\033[0m\n' "$1"; }
 die() { printf '\n\033[31m✗ %s\033[0m\n' "$1" >&2; exit 1; }
 
-security find-identity -v -p codesigning | grep -q "Developer ID Application" \
-    || die "缺少 Developer ID Application 证书。见 package-mac.sh 里的说明。"
+if security find-identity -v -p codesigning | grep -q "Developer ID Application"; then
+    SIGN_IDENTITY="Developer ID Application"
+    SIGN_STYLE="Manual"
+elif security find-identity -v -p codesigning | grep -q "Apple Development"; then
+    SIGN_IDENTITY="Apple Development"
+    SIGN_STYLE="Automatic"
+    printf '  (未找到 Developer ID Application，回退使用 Apple Development 本地签名)\n'
+else
+    die "缺少可用的代码签名证书（Developer ID Application 或 Apple Development）。"
+fi
 
 say "构建"
 xcodegen generate >/dev/null
@@ -34,8 +42,8 @@ xcodebuild \
     -configuration Release \
     -destination 'platform=macOS' \
     -derivedDataPath "$BUILD_DIR/dd" \
-    CODE_SIGN_STYLE=Manual \
-    CODE_SIGN_IDENTITY="Developer ID Application" \
+    CODE_SIGN_STYLE="$SIGN_STYLE" \
+    CODE_SIGN_IDENTITY="$SIGN_IDENTITY" \
     DEVELOPMENT_TEAM="$TEAM_ID" \
     ENABLE_HARDENED_RUNTIME=YES \
     CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO \
@@ -52,5 +60,5 @@ cp -R "$APP" /Applications/
 say "启动"
 open -a "$DEST"
 
-printf '\n  已装上并启动。签名身份没变，辅助功能授权保留。\n'
-codesign -d --verbose=2 "$DEST" 2>&1 | grep -E 'Authority=Developer ID Application'
+printf '\n  已装上并启动。\n'
+codesign -d --verbose=2 "$DEST" 2>&1 | grep -E 'Authority=(Developer ID Application|Apple Development)'

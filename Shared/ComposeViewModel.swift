@@ -45,6 +45,18 @@ final class ComposeViewModel: ObservableObject {
     @Published private(set) var isTranslating: Bool = false
     @Published private(set) var errorMessage: String?
 
+    /// True while the input starts with `#`: the English is generated from your
+    /// instruction rather than translated from your words.
+    @Published private(set) var isInstructionMode: Bool = false
+
+    /// `#` requests usually produce long output (lyrics, emails). Generating on
+    /// every short pause would restart a long stream over and over while you're
+    /// still writing the request, so wait longer before starting.
+    static let instructionDebounceMilliseconds = 1200
+
+    /// Writing something new wants more variety than translating does.
+    static let instructionTemperature = 0.8
+
     /// Set when you tap the pencil — the English becomes directly editable and
     /// we stop overwriting it from the stream.
     @Published var isEditingEnglish: Bool = false
@@ -54,12 +66,12 @@ final class ComposeViewModel: ObservableObject {
     private var translateTask: Task<Void, Never>?
     private var backTranslateTask: Task<Void, Never>?
 
-    /// Keyed by input + tone + context, so switching back to a tone you already
-    /// tried is free and doesn't burn another request.
+    /// Keyed by request (mode + text) + tone + context, so switching back to a
+    /// tone you already tried is free and doesn't burn another request.
     private var cache: [CacheKey: String] = [:]
 
     private struct CacheKey: Hashable {
-        let text: String
+        let request: ComposeRequest
         let tone: Tone
         let context: String
     }
@@ -95,7 +107,10 @@ final class ComposeViewModel: ObservableObject {
         backTranslation = ""
         errorMessage = nil
 
-        let source = chinese.trimmingCharacters(in: .whitespacesAndNewlines)
+        let request = ComposeRequest(chinese)
+        isInstructionMode = request.isInstruction
+
+        let source = request.text
         guard !source.isEmpty else {
             english = ""
             isTranslating = false
@@ -105,7 +120,7 @@ final class ComposeViewModel: ObservableObject {
         // Once you've started hand-editing the English, stop clobbering it.
         guard !isEditingEnglish else { return }
 
-        let key = CacheKey(text: source, tone: tone, context: context)
+        let key = CacheKey(request: request, tone: tone, context: context)
         if let cached = cache[key] {
             english = cached
             isTranslating = false
@@ -113,7 +128,14 @@ final class ComposeViewModel: ObservableObject {
             return
         }
 
-        let delay = immediately ? 0 : settings.debounceMilliseconds
+        let delay: Int
+        if immediately {
+            delay = 0
+        } else if request.isInstruction {
+            delay = max(settings.debounceMilliseconds, Self.instructionDebounceMilliseconds)
+        } else {
+            delay = settings.debounceMilliseconds
+        }
 
         translateTask = Task { [weak self] in
             guard let self else { return }
@@ -121,11 +143,11 @@ final class ComposeViewModel: ObservableObject {
                 try? await Task.sleep(nanoseconds: UInt64(delay) * 1_000_000)
             }
             guard !Task.isCancelled else { return }
-            await self.runTranslation(source: source, key: key)
+            await self.runTranslation(request: request, key: key)
         }
     }
 
-    private func runTranslation(source: String, key: CacheKey) async {
+    private func runTranslation(request: ComposeRequest, key: CacheKey) async {
         guard settings.isConfigured else {
             errorMessage = TranslationError.notConfigured.localizedDescription
             return
@@ -134,13 +156,24 @@ final class ComposeViewModel: ObservableObject {
         isTranslating = true
         english = ""
 
-        let provider = OpenAICompatibleProvider(settings: settings)
-        let messages = PromptBuilder.translation(
-            text: source,
-            tone: tone,
-            glossary: settings.glossary,
-            context: context.isEmpty ? nil : context
-        )
+        let glossary = settings.glossary
+        let contextOrNil = context.isEmpty ? nil : context
+        let provider: OpenAICompatibleProvider
+        let messages: [ChatMessage]
+        switch request {
+        case .translate(let text):
+            provider = OpenAICompatibleProvider(settings: settings)
+            messages = PromptBuilder.translation(
+                text: text, tone: tone, glossary: glossary, context: contextOrNil
+            )
+        case .instruction(let text):
+            provider = OpenAICompatibleProvider(
+                settings: settings, temperature: Self.instructionTemperature
+            )
+            messages = PromptBuilder.instruction(
+                request: text, tone: tone, glossary: glossary, context: contextOrNil
+            )
+        }
 
         var accumulated = ""
         do {
@@ -226,6 +259,7 @@ final class ComposeViewModel: ObservableObject {
         errorMessage = nil
         isEditingEnglish = false
         isTranslating = false
+        isInstructionMode = false
     }
 
     func setEnglishManually(_ text: String) {
